@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"path": "../privacyshield-api"
+		},
+		{
+			"path": "../privacyshield-frontend"
+		}
+	],
+	"settings": {}
+}
