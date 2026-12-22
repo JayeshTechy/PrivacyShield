@@ -7,8 +7,9 @@ import {
   RotateCcw, LockKeyhole, ChevronDown, LayoutDashboard,
   History, Settings, Info, Sun, Moon, User, LogOut,
   Menu, RefreshCw, Trash2, Eye, Clock3, Database,
-  Code2, Mail, Bell, Palette, ExternalLink
+  Code2, Mail, Bell, Palette, ExternalLink, MousePointer2
 } from "lucide-react";
+import ManualRedactionStudio from "./ManualRedactionStudio";
 import "./App.css";
 
 const API = "/api";
@@ -16,6 +17,7 @@ const API = "/api";
 const NAV_ITEMS = [
   { name: "Dashboard", icon: LayoutDashboard },
   { name: "Scan Document", icon: FileSearch },
+  { name: "Manual Redaction", icon: MousePointer2 },
   { name: "History", icon: History },
   { name: "Settings", icon: Settings },
   { name: "About", icon: Info }
@@ -56,9 +58,11 @@ function App() {
   const [darkMode, setDarkMode] = useState(
     () => localStorage.getItem("privacyshield-theme") !== "light"
   );
+
   const [notifications, setNotifications] = useState(
     () => localStorage.getItem("privacyshield-notifications") !== "off"
   );
+
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -87,7 +91,7 @@ function App() {
     );
   }, [notifications]);
 
-  // Load dashboard and history data from the backend.
+  // Load dashboard and history data.
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
     setHistoryError("");
@@ -102,10 +106,18 @@ function App() {
 
     if (scansResponse.status === "fulfilled") {
       const data = scansResponse.value.data;
+
+      const records = Array.isArray(data)
+        ? data
+        : data?.scans || data?.content || data?.data || [];
+
       setHistory(
-        Array.isArray(data)
-          ? data
-          : data?.scans || data?.content || data?.data || []
+        [...records].sort((a, b) => {
+          return (
+            new Date(b.scannedAt || b.createdAt || b.timestamp).getTime() -
+            new Date(a.scannedAt || a.createdAt || a.timestamp).getTime()
+          );
+        })
       );
     } else {
       setHistoryError(getErrorMessage(scansResponse.reason));
@@ -117,6 +129,7 @@ function App() {
 
     if (logsResponse.status === "fulfilled") {
       const data = logsResponse.value.data;
+
       setAuditLogs(
         Array.isArray(data)
           ? data
@@ -131,7 +144,7 @@ function App() {
     loadHistory();
   }, [loadHistory]);
 
-  // Scan PDF automatically when a new file is selected.
+  // Automatically scan uploaded PDF.
   useEffect(() => {
     if (!file) return;
 
@@ -174,7 +187,6 @@ function App() {
             : "Scan completed. No sensitive text was detected."
         );
 
-        // Refresh backend history after scan.
         loadHistory();
       } catch (err) {
         if (!cancelled) setError(getErrorMessage(err));
@@ -222,6 +234,7 @@ function App() {
         ? previous.filter((item) => item !== value)
         : [...previous, value]
     );
+
     setDownloadReady(false);
   };
 
@@ -229,6 +242,7 @@ function App() {
     setSelected([
       ...new Set(items.map((item) => item.value).filter(Boolean))
     ]);
+
     setDownloadReady(false);
   };
 
@@ -237,7 +251,7 @@ function App() {
     setDownloadReady(false);
   };
 
-  // Redact the original PDF using the selected values.
+  // Automatic redaction of detected values.
   const redactPDF = async () => {
     if (!file) {
       setError("Please upload a PDF first.");
@@ -256,6 +270,7 @@ function App() {
 
     try {
       const form = new FormData();
+
       form.append("file", file);
       form.append("valuesToRedact", selected.join(","));
       form.append("useCategoryTags", "true");
@@ -327,14 +342,16 @@ function App() {
     setError("");
     setNotice("");
 
-    if (tab === "History") loadHistory();
-    if (tab === "Dashboard") loadHistory();
+    if (tab === "History" || tab === "Dashboard") {
+      loadHistory();
+    }
   };
 
   const formatDate = (value) => {
     if (!value) return "—";
 
     const date = new Date(value);
+
     return Number.isNaN(date.getTime())
       ? String(value)
       : date.toLocaleString();
@@ -346,6 +363,7 @@ function App() {
         return record[key];
       }
     }
+
     return "—";
   };
 
@@ -355,6 +373,7 @@ function App() {
         <div className="alert error">
           <X size={18} />
           <span>{error}</span>
+
           <button onClick={() => setError("")} aria-label="Dismiss error">
             <X size={15} />
           </button>
@@ -365,6 +384,7 @@ function App() {
         <div className="alert success">
           <CheckCircle2 size={18} />
           <span>{notice}</span>
+
           <button onClick={() => setNotice("")} aria-label="Dismiss message">
             <X size={15} />
           </button>
@@ -375,7 +395,10 @@ function App() {
 
   const renderPageHeading = (title, description, Icon) => (
     <div className="page-heading">
-      <div className="page-heading-icon"><Icon size={28} /></div>
+      <div className="page-heading-icon">
+        <Icon size={28} />
+      </div>
+
       <div className="page-heading-copy">
         <h1>{title}</h1>
         <p>{description}</p>
@@ -386,7 +409,10 @@ function App() {
   const renderUploadPanel = () => (
     <div className="panel scanner-panel">
       <div className="panel-heading">
-        <div className="heading-icon"><UploadCloud size={23} /></div>
+        <div className="heading-icon">
+          <UploadCloud size={23} />
+        </div>
+
         <div>
           <h2>Upload Your PDF</h2>
           <p>Your document will be scanned automatically.</p>
@@ -409,8 +435,15 @@ function App() {
         />
 
         <UploadCloud size={43} />
-        <strong>{file ? file.name : "Drag & drop your PDF here"}</strong>
-        <span>{file ? "PDF selected" : "or choose a PDF from your computer"}</span>
+
+        <strong>
+          {file ? file.name : "Drag & drop your PDF here"}
+        </strong>
+
+        <span>
+          {file ? "PDF selected" : "or choose a PDF from your computer"}
+        </span>
+
         <span className="file-types">PDF · Maximum 25 MB</span>
       </label>
 
@@ -474,8 +507,10 @@ function App() {
                   checked={selected.includes(item.value)}
                   onChange={() => toggleItem(item.value)}
                 />
+
                 <span className="finding-category">{item.category}</span>
                 <strong>{item.value}</strong>
+
                 <span className="masked-value">
                   {item.maskedValue || "Will be redacted"}
                 </span>
@@ -492,6 +527,7 @@ function App() {
           {redacting
             ? <Loader2 className="spin" size={18} />
             : <ShieldCheck size={18} />}
+
           {redacting
             ? "Protecting PDF..."
             : `Redact selected information (${selected.length})`}
@@ -575,7 +611,11 @@ function App() {
               <div className="result-summary">
                 <div className="status-pill">
                   <CheckCircle2 size={16} />
-                  {loading ? "Scanning" : result ? "Scan complete" : "Awaiting upload"}
+                  {loading
+                    ? "Scanning"
+                    : result
+                      ? "Scan complete"
+                      : "Awaiting upload"}
                 </div>
 
                 <strong>
@@ -603,7 +643,11 @@ function App() {
             <div className="panel-title">
               <Clock3 size={22} />
               <h2>Recent Activity</h2>
-              <button className="text-action" onClick={() => navigate("History")}>
+
+              <button
+                className="text-action"
+                onClick={() => navigate("History")}
+              >
                 View all →
               </button>
             </div>
@@ -612,10 +656,22 @@ function App() {
               history.slice(0, 3).map((record, index) => (
                 <div className="activity-row" key={record.id ?? index}>
                   <FileText size={17} />
-                  <span>{getHistoryValue(record, ["fileName", "filename", "name"])}</span>
+
+                  <span>
+                    {getHistoryValue(record, ["fileName", "filename", "name"])}
+                  </span>
+
                   <b className="safe-tag">Scanned</b>
+
                   <small>
-                    {formatDate(getHistoryValue(record, ["createdAt", "scanDate", "timestamp"]))}
+                    {formatDate(
+                      getHistoryValue(record, [
+                        "createdAt",
+                        "scannedAt",
+                        "scanDate",
+                        "timestamp"
+                      ])
+                    )}
                   </small>
                 </div>
               ))
@@ -658,6 +714,7 @@ function App() {
         <div className="panel-title">
           <Database size={22} />
           <h2>Previous Scans</h2>
+
           <button
             className="secondary-button history-refresh"
             onClick={loadHistory}
@@ -666,19 +723,22 @@ function App() {
             {historyLoading
               ? <Loader2 className="spin" size={16} />
               : <RefreshCw size={16} />}
+
             Refresh
           </button>
         </div>
 
         {historyError && (
           <div className="alert error">
-            <X size={17} /> Could not load scan history: {historyError}
+            <X size={17} />
+            Could not load scan history: {historyError}
           </div>
         )}
 
         {historyLoading ? (
           <div className="loading-panel">
-            <Loader2 className="spin" size={22} /> Loading scan history...
+            <Loader2 className="spin" size={22} />
+            Loading scan history...
           </div>
         ) : history.length === 0 ? (
           <div className="empty-activity">
@@ -696,13 +756,44 @@ function App() {
                   <th>Date</th>
                 </tr>
               </thead>
+
               <tbody>
                 {history.map((record, index) => (
                   <tr key={record.id ?? index}>
-                    <td>{getHistoryValue(record, ["fileName", "filename", "name"])}</td>
-                    <td>{getHistoryValue(record, ["findingsCount", "totalFindings", "totalDetected"])}</td>
-                    <td>{getHistoryValue(record, ["riskLevel", "risk", "status"])}</td>
-                    <td>{formatDate(getHistoryValue(record, ["createdAt", "scanDate", "timestamp"]))}</td>
+                    <td>
+                      {getHistoryValue(record, [
+                        "fileName",
+                        "filename",
+                        "name"
+                      ])}
+                    </td>
+
+                    <td>
+                      {getHistoryValue(record, [
+                        "findingsCount",
+                        "totalFindings",
+                        "totalDetected"
+                      ])}
+                    </td>
+
+                    <td>
+                      {getHistoryValue(record, [
+                        "riskLevel",
+                        "risk",
+                        "status"
+                      ])}
+                    </td>
+
+                    <td>
+                      {formatDate(
+                        getHistoryValue(record, [
+                          "scannedAt",
+                          "createdAt",
+                          "scanDate",
+                          "timestamp"
+                        ])
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -722,15 +813,32 @@ function App() {
             {auditLogs.map((log, index) => (
               <div className="audit-item" key={log.id ?? index}>
                 <ShieldCheck size={19} />
+
                 <div>
                   <strong>
-                    {getHistoryValue(log, ["action", "event", "activity"])}
+                    {getHistoryValue(log, [
+                      "action",
+                      "event",
+                      "activity"
+                    ])}
                   </strong>
+
                   <p>
-                    {getHistoryValue(log, ["details", "description", "message"])}
+                    {getHistoryValue(log, [
+                      "details",
+                      "description",
+                      "message"
+                    ])}
                   </p>
+
                   <small>
-                    {formatDate(getHistoryValue(log, ["createdAt", "timestamp", "date"]))}
+                    {formatDate(
+                      getHistoryValue(log, [
+                        "createdAt",
+                        "timestamp",
+                        "date"
+                      ])
+                    )}
                   </small>
                 </div>
               </div>
@@ -778,22 +886,28 @@ function App() {
 
         <div className="settings-section">
           <h2><Bell size={19} /> Notifications</h2>
+
           <label className="setting-toggle">
             <div>
               <strong>Show status notifications</strong>
-              <p>Show success and status messages after scans and downloads.</p>
+              <p>
+                Show success and status messages after scans and downloads.
+              </p>
             </div>
+
             <input
               type="checkbox"
               checked={notifications}
               onChange={(event) => setNotifications(event.target.checked)}
             />
+
             <span className="toggle-track" />
           </label>
         </div>
 
         <div className="settings-section">
           <h2><ShieldCheck size={19} /> Privacy</h2>
+
           <p>
             Your PDF is sent to your configured PrivacyShield backend for
             processing. Do not upload documents unless you are authorised
@@ -802,7 +916,8 @@ function App() {
         </div>
 
         <div className="settings-saved">
-          <CheckCircle2 size={16} /> Preferences are saved in this browser.
+          <CheckCircle2 size={16} />
+          Preferences are saved in this browser.
         </div>
       </section>
     </>
@@ -820,12 +935,15 @@ function App() {
         <div className="about-logo">
           <Shield size={58} />
         </div>
+
         <h2>PrivacyShield</h2>
+
         <p>
           PrivacyShield helps users identify sensitive information in PDF
           documents, choose what should be redacted, and export a processed
           PDF document.
         </p>
+
         <span className="version-pill">Version 1.0.0</span>
       </section>
 
@@ -833,25 +951,34 @@ function App() {
         <div className="panel about-card">
           <div><Eye size={25} /></div>
           <h3>Detect</h3>
-          <p>Scan PDF text and identify sensitive values supported by the backend detector.</p>
+          <p>
+            Scan PDF text and identify sensitive values supported by the
+            backend detector.
+          </p>
         </div>
 
         <div className="panel about-card">
           <div><LockKeyhole size={25} /></div>
           <h3>Redact</h3>
-          <p>Select detected values and request a redacted PDF from the backend.</p>
+          <p>
+            Select detected values and request a redacted PDF from the backend.
+          </p>
         </div>
 
         <div className="panel about-card">
           <div><History size={25} /></div>
           <h3>Track</h3>
-          <p>View scan history and audit activity returned by the backend.</p>
+          <p>
+            View scan history and audit activity returned by the backend.
+          </p>
         </div>
 
         <div className="panel about-card">
           <div><Code2 size={25} /></div>
           <h3>Technology</h3>
-          <p>React, Vite, Java, Spring Boot, PDF processing and PostgreSQL.</p>
+          <p>
+            React, Vite, Java, Spring Boot, PDF processing and PostgreSQL.
+          </p>
         </div>
       </div>
     </>
@@ -865,6 +992,7 @@ function App() {
             <Shield size={45} />
             <LockKeyhole className="brand-lock" size={18} />
           </div>
+
           <h2>PrivacyShield</h2>
           <p>Scan. Detect. Protect.</p>
         </div>
@@ -873,7 +1001,9 @@ function App() {
           {NAV_ITEMS.map(({ name, icon: Icon }) => (
             <button
               key={name}
-              className={`nav-item ${activeTab === name ? "active" : ""}`}
+              className={`nav-item ${
+                activeTab === name ? "active" : ""
+              }`}
               onClick={() => navigate(name)}
             >
               <Icon size={20} />
@@ -888,7 +1018,9 @@ function App() {
           <span>Our Priority</span>
         </div>
 
-        <div className="sidebar-version">PrivacyShield · v1.0.0</div>
+        <div className="sidebar-version">
+          PrivacyShield · v1.0.0
+        </div>
       </aside>
 
       <main className="main-content">
@@ -927,22 +1059,28 @@ function App() {
               <div className="profile-menu">
                 <div className="profile-menu-heading">
                   <div className="avatar">J</div>
+
                   <div>
                     <strong>Jayesh</strong>
                     <small>PrivacyShield user</small>
                   </div>
                 </div>
+
                 <button onClick={() => navigate("Settings")}>
                   <Settings size={16} /> Settings
                 </button>
+
                 <button onClick={() => navigate("About")}>
                   <Info size={16} /> About PrivacyShield
                 </button>
-                <button onClick={() => {
-                  setProfileOpen(false);
-                  resetScan();
-                  navigate("Dashboard");
-                }}>
+
+                <button
+                  onClick={() => {
+                    setProfileOpen(false);
+                    resetScan();
+                    navigate("Dashboard");
+                  }}
+                >
                   <LogOut size={16} /> Clear current scan
                 </button>
               </div>
@@ -951,16 +1089,27 @@ function App() {
         </header>
 
         {activeTab === "Dashboard" && renderDashboard()}
+
         {activeTab === "Scan Document" && renderScanPage()}
+
+        {/* NEW: Manual PDF selection and redaction page */}
+        {activeTab === "Manual Redaction" && <ManualRedactionStudio />}
+
         {activeTab === "History" && renderHistoryPage()}
+
         {activeTab === "Settings" && renderSettingsPage()}
+
         {activeTab === "About" && renderAboutPage()}
 
         <footer className="footer">
           <span>
             <strong>PrivacyShield</strong> v1.0.0 | Detect · Redact · Protect
           </span>
-          <span><ShieldCheck size={15} /> Protecting your digital identity</span>
+
+          <span>
+            <ShieldCheck size={15} />
+            Protecting your digital identity
+          </span>
         </footer>
       </main>
     </div>

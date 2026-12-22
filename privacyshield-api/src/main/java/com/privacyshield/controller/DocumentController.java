@@ -2,6 +2,8 @@
 package com.privacyshield.controller;
 
 import com.privacyshield.dto.DetectionResponse;
+import com.privacyshield.entity.Scan;
+import com.privacyshield.repository.ScanRepository;
 import com.privacyshield.service.DetectionService;
 import com.privacyshield.service.DocumentService;
 import com.privacyshield.service.PdfRedactionService;
@@ -23,18 +25,21 @@ public class DocumentController {
     private final DocumentService documentService;
     private final DetectionService detectionService;
     private final PdfRedactionService pdfRedactionService;
+    private final ScanRepository scanRepository;
 
     public DocumentController(
             DocumentService documentService,
             DetectionService detectionService,
-            PdfRedactionService pdfRedactionService
+            PdfRedactionService pdfRedactionService,
+            ScanRepository scanRepository
     ) {
         this.documentService = documentService;
         this.detectionService = detectionService;
         this.pdfRedactionService = pdfRedactionService;
+        this.scanRepository = scanRepository;
     }
 
-    // SCAN UPLOADED DOCUMENT
+    // SCAN UPLOADED DOCUMENT AND SAVE IT TO HISTORY
     @PostMapping(
             value = "/scan",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE
@@ -45,16 +50,33 @@ public class DocumentController {
             String customKeywords
     ) throws IOException {
 
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Please upload a PDF.");
+        }
+
+        String originalName = file.getOriginalFilename();
+
+        if (originalName == null ||
+                !originalName.toLowerCase().endsWith(".pdf")) {
+            throw new IllegalArgumentException("Only PDF files are supported.");
+        }
+
         String text = documentService.extractText(file);
 
-        List<String> keywords =
-                parseCommaSeparated(customKeywords);
+        List<String> keywords = parseCommaSeparated(customKeywords);
 
         DetectionResponse response =
-                detectionService.detectSensitiveData(
-                        text,
-                        keywords
-                );
+                detectionService.detectSensitiveData(text, keywords);
+
+        // Save every successful scan in the database.
+        Scan scan = new Scan();
+
+        scan.setFileName(originalName);
+        scan.setRiskLevel(response.risk().level());
+        scan.setRiskScore(response.risk().score());
+        scan.setFindingsCount(response.totalDetected());
+
+        scanRepository.save(scan);
 
         return ResponseEntity.ok(response);
     }
@@ -79,16 +101,13 @@ public class DocumentController {
     ) throws IOException {
 
         if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Please upload a PDF."
-            );
+            throw new IllegalArgumentException("Please upload a PDF.");
         }
 
         String originalName = file.getOriginalFilename();
 
         if (originalName == null ||
                 !originalName.toLowerCase().endsWith(".pdf")) {
-
             throw new IllegalArgumentException(
                     "Only PDF files are supported for PDF redaction."
             );
@@ -103,25 +122,21 @@ public class DocumentController {
             );
         }
 
-        // Use the original PDF, not a newly generated text document.
         byte[] originalPdf = file.getBytes();
 
-        // Actual page-preserving PDF redaction.
         byte[] redactedPdf =
                 pdfRedactionService.redactPdfPreservingLayout(
                         originalPdf,
                         selectedValues
                 );
 
-        String outputFilename =
-                buildOutputFilename(originalName);
+        String outputFilename = buildOutputFilename(originalName);
 
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename=\"" +
-                                outputFilename + "\""
+                        "attachment; filename=\"" + outputFilename + "\""
                 )
                 .header(
                         "X-Redacted-Count",
